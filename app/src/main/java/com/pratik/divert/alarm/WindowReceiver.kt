@@ -45,6 +45,26 @@ class WindowReceiver : BroadcastReceiver() {
                 }
                 AlarmScheduler.rescheduleNext(context, AlarmScheduler.ACTION_AUTO_ON)
             }
+
+            AlarmScheduler.ACTION_AUTO_OFF -> {
+                val today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                if (s.autoOffScheduledEnabled && today in s.autoOffDays) {
+                    EventLog.add(context, "Auto-disable alarm fired \u2192 turning forwarding OFF")
+                    val pending = goAsync()
+                    ForwardingController.disable(context) { ok, msg ->
+                        if (!ok) EventLog.add(context, "Auto-disable failed: $msg")
+                        DivertWidget.refresh(context)
+                        pending.finish()
+                    }
+                } else {
+                    EventLog.add(
+                        context,
+                        "Auto-disable alarm fired \u2014 skipped (enabled=${s.autoOffScheduledEnabled}, " +
+                            "todayMatches=${today in s.autoOffDays})"
+                    )
+                }
+                AlarmScheduler.rescheduleNext(context, AlarmScheduler.ACTION_AUTO_OFF)
+            }
         }
     }
 }

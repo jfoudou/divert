@@ -13,8 +13,9 @@ import java.util.Calendar
  *  - window start  -> start the unlock listener
  *  - window end    -> stop the unlock listener
  *  - auto-on       -> enable forwarding on selected weekdays
+ *  - auto-off      -> disable forwarding on selected weekdays
  *
- * Each alarm reschedules its own next occurrence, so there are at most three
+ * Each alarm reschedules its own next occurrence, so there are at most four
  * pending alarms at any time — negligible battery impact.
  */
 object AlarmScheduler {
@@ -22,10 +23,12 @@ object AlarmScheduler {
     const val ACTION_WINDOW_START = "com.pratik.divert.WINDOW_START"
     const val ACTION_WINDOW_END = "com.pratik.divert.WINDOW_END"
     const val ACTION_AUTO_ON = "com.pratik.divert.AUTO_ON"
+    const val ACTION_AUTO_OFF = "com.pratik.divert.AUTO_OFF"
 
     private const val RC_START = 101
     private const val RC_END = 102
     private const val RC_AUTO_ON = 103
+    private const val RC_AUTO_OFF = 104
 
     fun scheduleAll(context: Context) {
         val s = Settings.get(context)
@@ -35,6 +38,11 @@ object AlarmScheduler {
             setExact(context, ACTION_AUTO_ON, nextTrigger(s.autoOnTime, s.autoOnDays))
         } else {
             cancel(context, ACTION_AUTO_ON)
+        }
+        if (s.autoOffScheduledEnabled && s.autoOffDays.isNotEmpty()) {
+            setExact(context, ACTION_AUTO_OFF, nextTrigger(s.autoOffTime, s.autoOffDays))
+        } else {
+            cancel(context, ACTION_AUTO_OFF)
         }
     }
 
@@ -50,6 +58,9 @@ object AlarmScheduler {
             ACTION_WINDOW_END -> setExact(context, action, nextTrigger(s.windowEnd, null))
             ACTION_AUTO_ON ->
                 if (s.autoOnEnabled) setExact(context, action, nextTrigger(s.autoOnTime, s.autoOnDays))
+            ACTION_AUTO_OFF ->
+                if (s.autoOffScheduledEnabled && s.autoOffDays.isNotEmpty())
+                    setExact(context, action, nextTrigger(s.autoOffTime, s.autoOffDays))
         }
     }
 
@@ -64,6 +75,13 @@ object AlarmScheduler {
         val s = Settings.get(context)
         return if (s.autoOnEnabled && s.forwardingNumber.isNotBlank())
             nextTrigger(s.autoOnTime, s.autoOnDays) else null
+    }
+
+    /** Next scheduled auto-disable, or null if disabled or no days are selected. */
+    fun nextAutoOff(context: Context): Long? {
+        val s = Settings.get(context)
+        return if (s.autoOffScheduledEnabled && s.autoOffDays.isNotEmpty())
+            nextTrigger(s.autoOffTime, s.autoOffDays) else null
     }
 
     private fun nextTrigger(minuteOfDay: Int, days: Set<Int>?): Long {
@@ -87,7 +105,9 @@ object AlarmScheduler {
     private fun requestCode(action: String): Int = when (action) {
         ACTION_WINDOW_START -> RC_START
         ACTION_WINDOW_END -> RC_END
-        else -> RC_AUTO_ON
+        ACTION_AUTO_ON -> RC_AUTO_ON
+        ACTION_AUTO_OFF -> RC_AUTO_OFF
+        else -> throw IllegalArgumentException("Unknown alarm action: $action")
     }
 
     private fun pendingIntent(context: Context, action: String): PendingIntent {

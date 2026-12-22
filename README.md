@@ -1,6 +1,6 @@
 # Divert — Automatic Call Forwarding for Android
 
-> **Never forget to turn off call forwarding again.** Divert is a tiny, battery‑friendly, open‑source Android app that **automatically cancels call forwarding the moment you unlock your phone** during a time window you choose — plus a one‑tap home‑screen widget and scheduled auto‑enable. Built natively in **Kotlin + Jetpack Compose**.
+> **Never forget to turn off call forwarding again.** Divert is a tiny, battery‑friendly, open‑source Android app that **automatically cancels call forwarding the moment you unlock your phone** during a time window you choose — plus a one‑tap home‑screen widget and independent schedules to turn forwarding on or off. Built natively in **Kotlin + Jetpack Compose**.
 
 <p align="center">
   <em>Auto‑cancel call divert on unlock · Scheduled auto‑enable · Home‑screen widget · USSD/MMI based · No ads · No tracking · ~1 MB</em>
@@ -26,6 +26,7 @@ Divert automates exactly this. Because your phone stays _outside_ the restricted
 
 - **🔓 Auto‑cancel on unlock** — During a window you define (default **12:00–17:00**), the first time you unlock your phone, Divert silently cancels call forwarding.
 - **⏰ Scheduled auto‑enable** — Optionally turn forwarding **on** automatically at a set time on chosen weekdays (e.g. 09:30, Mon–Fri).
+- **⏰ Scheduled auto-disable** — Independently turn forwarding **off** at a chosen time and on selected weekdays, using the configured deactivate code.
 - **📲 Home‑screen widget** — A minimal widget shows the live ON/OFF status and toggles forwarding with one tap.
 - **🛰️ Silent USSD/MMI** — Sends carrier call‑forwarding codes via `TelephonyManager.sendUssdRequest` — **no dialer screen, no call UI**.
 - **📶 Dual‑SIM aware** — Pick which SIM/subscription sends the codes.
@@ -54,8 +55,14 @@ See [Build from source](#-build-from-source).
 1. **Forwarding number** — Enter the landline/desk number calls should divert to.
 2. **Auto‑cancel window** — Set the `From`/`To` times that bound when unlocking cancels forwarding.
 3. **Auto‑enable (optional)** — Toggle it on, pick a time and weekdays to switch forwarding on automatically.
-4. **SIM** — On dual‑SIM phones, choose the subscription that should send the codes.
-5. **Carrier codes (Advanced)** — The USSD/MMI strings are fully editable so **any carrier** works.
+4. **Auto-disable (optional)** — Toggle it on, pick a time and weekdays to switch forwarding off automatically. With no days selected, no off alarm is scheduled.
+5. **SIM** — On dual‑SIM phones, choose the subscription that should send the codes.
+6. **Carrier codes (Advanced)** — Turn on custom codes and edit the USSD/MMI strings for your operator.
+
+Expand a card to edit its configuration, then tap **Save & Apply**. Changes remain
+pending until saved; switches take effect immediately without saving unrelated edits.
+If enabling a function needs pending edits, Divert asks to save them first. Collapsing
+a card does not apply changes.
 
 ### Carrier USSD/MMI codes
 
@@ -67,7 +74,11 @@ Divert ships with standard GSM / **Jio (India)** defaults. Edit them under **Adv
 | Deactivate / erase         | `##21#`         | Turns forwarding off                               |
 | Check status (interrogate) | `*#21#`         | Queries the carrier's current state                |
 
-> Most GSM carriers use these standard MMI codes. If yours differs, just paste the correct strings into the Advanced section.
+> Most GSM carriers use these standard MMI codes. When custom carrier codes are off,
+> these defaults are used for activation, deactivation and status checks. Turning the
+> switch back on restores your saved custom codes; expanding or collapsing the card
+> does not change which codes are used. Existing installations with saved custom
+> codes keep using them after upgrading.
 
 ## 🧠 How it works
 
@@ -80,11 +91,12 @@ flowchart TD
     C -->|Yes| D[Send deactivate USSD\ncancel forwarding]
     A -->|Window end| E[Foreground service stops]
     A -->|Auto-enable time| F[Send activate USSD\nturn forwarding on]
+    A -->|Auto-disable time| J[Send deactivate USSD\nturn forwarding off]
     G[Home-screen widget] -->|Tap| H[Toggle forwarding]
     I[Boot completed] --> A
 ```
 
-- **`AlarmScheduler`** registers exact, Doze‑friendly alarms for the window start/end and the optional auto‑enable. Each alarm reschedules its own next occurrence — at most three pending alarms at any time.
+- **`AlarmScheduler`** registers exact, Doze‑friendly alarms for the window start/end and the optional auto‑enable and auto-disable schedules. Each alarm reschedules its own next occurrence — at most four pending alarms at any time.
 - **`UnlockListenerService`** is a lightweight foreground service that runs **only during the window**. It listens for `ACTION_USER_PRESENT` (and `ACTION_SCREEN_ON` + keyguard check, for phones without a secure lock) and cancels forwarding on the first unlock.
 - **`ForwardingController`** sends the MMI/USSD codes silently and keeps the locally tracked ON/OFF state in sync.
 - **`DivertWidget`** is a `RemoteViews` app widget (lighter than Glance) for at‑a‑glance status and one‑tap toggling.
@@ -100,7 +112,7 @@ flowchart TD
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | Run the unlock listener only during the window   |
 | `POST_NOTIFICATIONS`                                    | Show the minimal “watching” status notification  |
 | `RECEIVE_BOOT_COMPLETED`                                | Re‑arm alarms after a reboot                     |
-| `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`              | Fire the window/auto‑enable alarms on time       |
+| `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`              | Fire the window and scheduled forwarding alarms on time |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`                  | Let you exempt Divert so alarms aren't delayed   |
 
 **No `INTERNET` permission** — Divert cannot phone home.
@@ -156,7 +168,7 @@ app/src/main/java/com/pratik/divert/
 ├─ telephony/ForwardingController.kt  # Sends USSD codes, tracks state
 ├─ telephony/Telephony.kt       # SIM / subscription helpers
 ├─ alarm/AlarmScheduler.kt      # Exact-alarm scheduling
-├─ alarm/WindowReceiver.kt      # Window start/end + auto-enable
+├─ alarm/WindowReceiver.kt      # Window start/end + scheduled forwarding changes
 ├─ boot/BootReceiver.kt         # Reschedule after reboot
 ├─ service/UnlockListenerService.kt   # Unlock listener (window-only FGS)
 ├─ service/ServiceControl.kt    # Start/stop helper
@@ -170,7 +182,7 @@ Android (especially aggressive OEM skins) can throttle background work. If autom
 1. **Grant “Alarms & reminders”** — Open Divert → **Reliability & activity** → tap **Allow**. Required so exact alarms fire on time.
 2. **Set battery to “Unrestricted”** — Same card → tap **Fix**, or _Settings → Apps → Divert → Battery → Unrestricted_. Prevents the OS from delaying alarms and the unlock listener.
 3. **Enable Auto‑start / Autostart** — On Xiaomi/MIUI, Oppo/Realme/ColorOS, Vivo/Funtouch, OnePlus, Samsung, etc., enable autostart for Divert so it can run after reboot.
-4. **Watch the activity log** — The in‑app log shows entries like _“Unlock detected → cancelling forwarding”_ and _“Auto‑enable alarm fired”_ so you can confirm what's happening.
+4. **Watch the activity log** — The in‑app log shows entries like _“Unlock detected → cancelling forwarding”_, _“Auto‑enable alarm fired”_, and _“Auto-disable alarm fired”_ so you can confirm what's happening.
 
 > No secure lock screen? Divert also treats _screen‑on while not locked_ as an unlock, so it still works on phones without a PIN/pattern.
 

@@ -25,7 +25,7 @@ object ForwardingController {
     }
 
     fun disable(context: Context, callback: (Boolean, String) -> Unit) {
-        send(context, Settings.get(context).deactivateCode, targetActive = false, callback)
+        send(context, Settings.get(context).effectiveDeactivateCode, targetActive = false, callback)
     }
 
     fun toggle(context: Context, callback: (Boolean, String) -> Unit) {
